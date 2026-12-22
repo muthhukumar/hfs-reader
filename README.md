@@ -69,6 +69,6 @@ dotnet run --project tools/ImageGen -- demo.img
 | `tools/DriveCheck` | Checks a real drive read-only and prints only counts and pass/fail |
 | `tests` | Automated tests |
 
-## Credits
+## Licence
 
-The [Geist](https://github.com/vercel/geist-font) font is used under the [SIL Open Font License](src/HfsReader.App/Assets/Geist-OFL.txt).
+[MIT](LICENSE). The bundled [Geist](https://github.com/vercel/geist-font) font has its own licence, the [SIL Open Font License](src/HfsReader.App/Assets/Geist-OFL.txt).
