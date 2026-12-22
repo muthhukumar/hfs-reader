@@ -1,0 +1,146 @@
+<Window x:Class="HfsReader.Views.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:v="clr-namespace:HfsReader.Views"
+        Title="HFS Reader" Width="1280" Height="800" MinWidth="900" MinHeight="560" WindowStartupLocation="CenterScreen" Background="{DynamicResource Canvas}" Foreground="{DynamicResource Text}" FontFamily="{StaticResource Sans}" FontSize="13"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" AllowDrop="True" Icon="/Assets/app.ico">
+  <WindowChrome.WindowChrome><WindowChrome CaptionHeight="44" ResizeBorderThickness="6" GlassFrameThickness="0,0,0,1" UseAeroCaptionButtons="False"/></WindowChrome.WindowChrome>
+  <Window.Resources>
+    <Style x:Key="Tool" TargetType="Button" BasedOn="{StaticResource IconButton}"><Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/></Style>
+    <ContextMenu x:Key="ItemMenu" Opened="Menu_Opened">
+      <MenuItem x:Name="MOpen" Header="Open" InputGestureText="Enter" v:Ui.Icon="{StaticResource IconOpen}" Click="Open_Click"/>
+      <MenuItem Header="Copy to PC…" InputGestureText="Ctrl+S" v:Ui.Icon="{StaticResource IconDownload}" Click="CopyToPc_Click"/>
+      <MenuItem Header="Rename" InputGestureText="F2" v:Ui.Icon="{StaticResource IconRename}" Click="Rename_Click"/>
+      <MenuItem Header="Restore" v:Ui.Icon="{StaticResource IconRestore}" Click="Restore_Click"/>
+      <MenuItem Header="Delete" InputGestureText="Del" v:Ui.Icon="{StaticResource IconTrash}" Click="Delete_Click"/>
+    </ContextMenu>
+  </Window.Resources>
+  <Grid x:Name="Root">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="248"/><ColumnDefinition/></Grid.ColumnDefinitions>
+
+    <!-- sidebar -->
+    <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource LineSubtle}" BorderThickness="0,0,1,0">
+      <DockPanel Margin="12,0,12,12">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Height="52" Margin="8,0">
+          <Path Data="{StaticResource Star}" Fill="{DynamicResource Accent}" Width="24" Height="24" VerticalAlignment="Center"/>
+          <TextBlock Text="HFS Reader" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0"/>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom">
+          <Button Style="{StaticResource SideItem}" Click="OpenImage_Click" AutomationProperties.Name="Open disk image"><StackPanel Orientation="Horizontal"><Viewbox Width="16"><Path Style="{StaticResource Icon}" Data="{StaticResource IconDisc}"/></Viewbox><TextBlock Text="Open disk image…" Margin="10,0,0,0"/></StackPanel></Button>
+          <Button x:Name="HiddenButton" Style="{StaticResource SideItem}" Click="Hidden_Click" AutomationProperties.Name="{Binding Text, ElementName=HiddenText}"><StackPanel Orientation="Horizontal"><Viewbox Width="16"><Path Style="{StaticResource Icon}" Data="{StaticResource IconEye}"/></Viewbox><TextBlock x:Name="HiddenText" Text="Show hidden items" Margin="10,0,0,0"/></StackPanel></Button>
+          <Button Style="{StaticResource SideItem}" Click="Theme_Click" AutomationProperties.Name="{Binding Text, ElementName=ThemeText}"><StackPanel Orientation="Horizontal"><Viewbox Width="16"><Path Style="{StaticResource Icon}" Data="{StaticResource IconSun}"/></Viewbox><TextBlock x:Name="ThemeText" Text="Light theme" Margin="10,0,0,0"/></StackPanel></Button>
+        </StackPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel>
+          <TextBlock Text="Drives" Style="{StaticResource Overline}" Margin="10,12,0,6"/>
+          <TextBlock x:Name="NoDrives" Text="No Mac drive connected" Style="{StaticResource Meta}" Margin="10,4"/>
+          <ItemsControl ItemsSource="{Binding Drives}" Focusable="False"><ItemsControl.ItemTemplate><DataTemplate>
+            <Grid Margin="0,0,0,2">
+              <Button Style="{StaticResource SideItem}" v:Ui.IsActive="{Binding IsActive}" Click="Drive_Click" AutomationProperties.Name="{Binding Name}">
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="26"/></Grid.ColumnDefinitions>
+                  <Viewbox Width="18" VerticalAlignment="Top" Margin="0,1,0,0"><Path Style="{StaticResource Icon}" Data="{Binding IconKey, Converter={StaticResource Res}}"/></Viewbox>
+                  <StackPanel Grid.Column="1" Margin="10,0,0,0"><TextBlock Text="{Binding Name}" FontWeight="Medium" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Detail}" Style="{StaticResource Meta}" FontSize="11.5" Margin="0,2,0,0"/>
+                    <ProgressBar Value="{Binding Used, Mode=OneWay}" Height="3" Margin="0,7,0,1" Visibility="{Binding IsOpen, Converter={StaticResource Show}}"/></StackPanel></Grid>
+              </Button>
+              <Button Style="{StaticResource IconButton}" v:Ui.Icon="{StaticResource IconEject}" Width="28" Height="28" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,5,0" Click="Eject_Click" ToolTip="Eject" AutomationProperties.Name="Eject" Visibility="{Binding IsOpen, Converter={StaticResource Show}}"/>
+            </Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+          <Button Style="{StaticResource SideItem}" v:Ui.IsActive="{Binding IsTrash}" Click="Trash_Click" AutomationProperties.Name="Trash on this drive" Margin="0,10,0,0" Visibility="{Binding HasDrive, Converter={StaticResource Show}}"><StackPanel Orientation="Horizontal"><Viewbox Width="16"><Path Style="{StaticResource Icon}" Data="{StaticResource IconTrash}"/></Viewbox><TextBlock Text="Trash on this drive" Margin="11,0,0,0"/></StackPanel></Button>
+        </StackPanel></ScrollViewer>
+      </DockPanel>
+    </Border>
+
+    <Grid Grid.Column="1">
+      <Grid.RowDefinitions><RowDefinition Height="52"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+
+      <!-- navigation, also the window's title bar -->
+      <DockPanel Margin="14,0,0,0">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" WindowChrome.IsHitTestVisibleInChrome="True">
+          <Button Style="{StaticResource Caption}" v:Ui.Icon="{StaticResource IconMin}" Click="Min_Click" AutomationProperties.Name="Minimise"/><Button Style="{StaticResource Caption}" v:Ui.Icon="{StaticResource IconMax}" Click="Max_Click" AutomationProperties.Name="Maximise"/><Button Style="{StaticResource Caption}" v:Ui.Icon="{StaticResource IconClose}" Click="Close_Click" AutomationProperties.Name="Close"/>
+        </StackPanel>
+        <TextBox x:Name="SearchBox" DockPanel.Dock="Right" Width="240" Margin="12,0,14,0" VerticalAlignment="Center" v:Ui.Icon="{StaticResource IconSearch}" v:Ui.Hint="Search this drive" AutomationProperties.Name="Search this drive" KeyDown="Search_KeyDown" TextChanged="Search_Changed" WindowChrome.IsHitTestVisibleInChrome="True" Visibility="{Binding HasDrive, Converter={StaticResource Show}}"/>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding HasDrive, Converter={StaticResource Show}}">
+          <Button Style="{StaticResource Tool}" v:Ui.Icon="{StaticResource IconBack}" Click="Back_Click" IsEnabled="{Binding CanGoBack}" ToolTip="Back (Alt+Left)" AutomationProperties.Name="Back"/>
+          <Button Style="{StaticResource Tool}" v:Ui.Icon="{StaticResource IconForward}" Click="Forward_Click" IsEnabled="{Binding CanGoForward}" ToolTip="Forward (Alt+Right)" AutomationProperties.Name="Forward"/>
+          <Button Style="{StaticResource Tool}" v:Ui.Icon="{StaticResource IconUp}" Click="Up_Click" IsEnabled="{Binding CanGoUp}" ToolTip="Up one folder (Alt+Up)" AutomationProperties.Name="Up"/>
+          <ItemsControl ItemsSource="{Binding Crumbs}" Margin="8,0,0,0" Focusable="False" WindowChrome.IsHitTestVisibleInChrome="True"><ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><Button x:Name="C" Content="{Binding Name}" Style="{StaticResource Ghost}" Padding="8,0" Height="30" Click="Crumb_Click" MaxWidth="220"/><Viewbox x:Name="S" Width="12" Height="12"><Path Style="{StaticResource Icon}" Data="{StaticResource IconChevron}" Stroke="{DynamicResource Text3}"/></Viewbox></StackPanel>
+              <DataTemplate.Triggers><DataTrigger Binding="{Binding IsLast}" Value="True"><Setter TargetName="C" Property="Foreground" Value="{DynamicResource Text}"/><Setter TargetName="S" Property="Visibility" Value="Collapsed"/></DataTrigger></DataTemplate.Triggers></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        </StackPanel>
+      </DockPanel>
+
+      <!-- actions -->
+      <DockPanel Grid.Row="1" Margin="20,4,20,10" Visibility="{Binding HasDrive, Converter={StaticResource Show}}">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+          <Viewbox x:Name="LockIcon" Width="14" Height="14" Visibility="{Binding IsEditing, Converter={StaticResource Hide}}" Margin="0,0,7,0"><Path Style="{StaticResource Icon}" Data="{StaticResource IconLock}" Stroke="{DynamicResource Text3}"/></Viewbox>
+          <TextBlock Text="Editing" VerticalAlignment="Center" Foreground="{DynamicResource Text2}" Margin="0,0,10,0"/>
+          <ToggleButton x:Name="EditSwitch" Style="{StaticResource Switch}" IsChecked="{Binding IsEditing, Mode=OneWay}" Checked="Edit_Toggled" Unchecked="Edit_Toggled" ToolTip="{Binding EditTip}" AutomationProperties.Name="Editing" VerticalAlignment="Center"/>
+          <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10" Padding="2" Margin="18,0,0,0"><StackPanel Orientation="Horizontal"><RadioButton Style="{StaticResource Segment}" v:Ui.Icon="{StaticResource IconList}" IsChecked="{Binding IsList}" GroupName="View" ToolTip="List" AutomationProperties.Name="List view"/><RadioButton Style="{StaticResource Segment}" v:Ui.Icon="{StaticResource IconGrid}" IsChecked="{Binding IsGrid}" GroupName="View" ToolTip="Grid" AutomationProperties.Name="Grid view"/></StackPanel></Border>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal">
+          <Button x:Name="CopyButton" Style="{StaticResource Primary}" Content="Copy to PC" v:Ui.Icon="{StaticResource IconDownload}" Click="CopyToPc_Click" IsEnabled="False" Margin="0,0,8,0"/>
+          <StackPanel Orientation="Horizontal" Visibility="{Binding CanEditHere, Converter={StaticResource Show}}"><Button Content="Add files" v:Ui.Icon="{StaticResource IconUpload}" Click="Add_Click" Margin="0,0,8,0"/><Button Content="New folder" v:Ui.Icon="{StaticResource IconNewFolder}" Click="NewFolder_Click" Margin="0,0,8,0"/></StackPanel>
+          <Button x:Name="RestoreButton" Content="Restore" v:Ui.Icon="{StaticResource IconRestore}" Click="Restore_Click" Margin="0,0,8,0" Visibility="{Binding IsTrash, Converter={StaticResource Show}}" IsEnabled="False"/>
+          <StackPanel Orientation="Horizontal" Visibility="{Binding IsEditing, Converter={StaticResource Show}}"><Button x:Name="RenameButton" Style="{StaticResource IconButton}" v:Ui.Icon="{StaticResource IconRename}" Click="Rename_Click" ToolTip="Rename (F2)" AutomationProperties.Name="Rename" IsEnabled="False"/><Button x:Name="DeleteButton" Style="{StaticResource IconButton}" v:Ui.Icon="{StaticResource IconTrash}" Click="Delete_Click" ToolTip="Delete (Del)" AutomationProperties.Name="Delete" IsEnabled="False"/></StackPanel>
+        </StackPanel>
+      </DockPanel>
+
+      <!-- a file opened from the drive was saved -->
+      <Border Grid.Row="2" Margin="20,0,20,10" Background="{DynamicResource InfoSoft}" CornerRadius="12" Padding="14,8" Visibility="{Binding HasPendingSave, Converter={StaticResource Show}}">
+        <DockPanel><StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button Content="Don't save" Style="{StaticResource Ghost}" Click="Dismiss_Click"/><Button Content="Update on drive" Click="Save_Click" Margin="6,0,0,0"/></StackPanel><TextBlock Text="{Binding PendingSave}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/></DockPanel>
+      </Border>
+
+      <Grid Grid.Row="3" Visibility="{Binding HasDrive, Converter={StaticResource Show}}">
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Grid x:Name="ListPane" Visibility="{Binding IsList, Converter={StaticResource Show}}" Margin="12,0,0,0">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+          <Border BorderBrush="{DynamicResource LineSubtle}" BorderThickness="0,0,0,1" Margin="8,0,12,0"><Grid Margin="10,0,8,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="170"/><ColumnDefinition Width="90"/><ColumnDefinition Width="130"/></Grid.ColumnDefinitions>
+            <Button Style="{StaticResource Head}" Content="{Binding NameHead}" Tag="Name" Click="Sort_Click" HorizontalAlignment="Left"/><Button Grid.Column="1" Style="{StaticResource Head}" Content="{Binding DateHead}" Tag="Modified" Click="Sort_Click" HorizontalAlignment="Left"/><Button Grid.Column="2" Style="{StaticResource Head}" Content="{Binding SizeHead}" Tag="Size" Click="Sort_Click" HorizontalAlignment="Right"/><Button Grid.Column="3" Style="{StaticResource Head}" Content="{Binding KindHead}" Tag="Kind" Click="Sort_Click" HorizontalAlignment="Left" Margin="24,0,0,0"/></Grid></Border>
+          <ListBox x:Name="ListView" Grid.Row="1" ItemsSource="{Binding Items}" ItemContainerStyle="{StaticResource Row}" SelectionMode="Extended" Padding="8,4,0,8" ScrollViewer.VerticalScrollBarVisibility="Visible" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" SelectionChanged="Selection_Changed" MouseDoubleClick="Item_DoubleClick" PreviewMouseLeftButtonDown="Item_Down" PreviewMouseMove="Item_Move" PreviewMouseLeftButtonUp="Item_Up" ContextMenu="{StaticResource ItemMenu}" AutomationProperties.Name="Files">
+            <ListBox.ItemTemplate><DataTemplate><Grid Height="38" Margin="9,0,7,0" Opacity="{Binding Opacity}"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="170"/><ColumnDefinition Width="90"/><ColumnDefinition Width="130"/></Grid.ColumnDefinitions>
+              <DockPanel><Viewbox Width="18" Height="18" Margin="0,0,12,0"><Path Style="{StaticResource Icon}" Data="{Binding IconKey, Converter={StaticResource Res}}" Stroke="{Binding IconBrushKey, Converter={StaticResource Res}}"/></Viewbox><TextBlock Text="{Binding Location}" DockPanel.Dock="Bottom" Style="{StaticResource Meta}" FontSize="11" Margin="0,-3,12,3" Visibility="{Binding HasLocation, Converter={StaticResource Show}}"/><TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/></DockPanel>
+              <TextBlock Grid.Column="1" Text="{Binding ModifiedText}" Style="{StaticResource Meta}" VerticalAlignment="Center"/><TextBlock Grid.Column="2" Text="{Binding SizeText}" Style="{StaticResource Meta}" VerticalAlignment="Center" HorizontalAlignment="Right"/><TextBlock Grid.Column="3" Text="{Binding Kind}" Style="{StaticResource Meta}" VerticalAlignment="Center" Margin="24,0,0,0"/></Grid></DataTemplate></ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+        <ListBox x:Name="GridView" Visibility="{Binding IsGrid, Converter={StaticResource Show}}" ItemsSource="{Binding Items}" ItemContainerStyle="{StaticResource Row}" SelectionMode="Extended" Margin="12,0,0,0" Padding="4,0,0,0" SelectionChanged="Selection_Changed" MouseDoubleClick="Item_DoubleClick" PreviewMouseLeftButtonDown="Item_Down" PreviewMouseMove="Item_Move" PreviewMouseLeftButtonUp="Item_Up" ContextMenu="{StaticResource ItemMenu}" AutomationProperties.Name="Files">
+          <ListBox.ItemsPanel><ItemsPanelTemplate><v:TilePanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
+          <ListBox.ItemTemplate><DataTemplate><StackPanel Margin="10,10,10,6" Opacity="{Binding Opacity}">
+            <Grid Height="104"><Viewbox Width="46" Height="46" Visibility="{Binding HasThumbnail, Converter={StaticResource Hide}}"><Path Style="{StaticResource Icon}" StrokeThickness="1.25" Data="{Binding IconKey, Converter={StaticResource Res}}" Stroke="{Binding IconBrushKey, Converter={StaticResource Res}}"/></Viewbox><Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/></Grid>
+            <TextBlock Text="{Binding Name}" TextAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,8,0,0" ToolTip="{Binding Name}"/><TextBlock Text="{Binding Subtitle}" Style="{StaticResource Meta}" FontSize="11" HorizontalAlignment="Center" Margin="0,1,0,0"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
+        </ListBox>
+
+        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="360" IsHitTestVisible="False" Visibility="{Binding IsEmpty, Converter={StaticResource Show}}">
+          <Path Data="{StaticResource Star}" Fill="{DynamicResource Accent}" HorizontalAlignment="Center" Width="24" Height="24"/><Rectangle Height="1" Width="72" Fill="{DynamicResource LineStrong}" Margin="0,8,0,18"/>
+          <TextBlock Text="{Binding EmptyTitle}" FontSize="15" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap"/><TextBlock Text="{Binding EmptyText}" Foreground="{DynamicResource Text2}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,6,0,0"/></StackPanel>
+        <TextBlock Text="Loading…" Style="{StaticResource Meta}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding IsLoading, Converter={StaticResource Show}}"/>
+
+        <!-- details -->
+        <Border x:Name="Details" Grid.Column="1" Width="300" BorderBrush="{DynamicResource LineSubtle}" BorderThickness="1,0,0,0" Visibility="Collapsed"><ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel Margin="20,4,20,20">
+          <Border Height="200" CornerRadius="12" Background="{DynamicResource Surface}" ClipToBounds="True"><Grid><Viewbox x:Name="DIconBox" Width="64" Height="64"><Path x:Name="DIcon" Style="{StaticResource Icon}" StrokeThickness="1.2"/></Viewbox><Image x:Name="DImage" Stretch="Uniform" Margin="8" RenderOptions.BitmapScalingMode="HighQuality"/><TextBlock x:Name="DText" FontFamily="Cascadia Mono, Consolas" FontSize="10.5" Margin="12" Foreground="{DynamicResource Text2}" TextWrapping="Wrap"/></Grid></Border>
+          <TextBlock x:Name="DName" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,16,0,0"/><TextBlock x:Name="DKind" Style="{StaticResource Meta}" Margin="0,3,0,0"/>
+          <Grid Margin="0,18,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="76"/><ColumnDefinition/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+            <TextBlock Text="Size" Style="{StaticResource Meta}" Margin="0,0,0,10"/><TextBlock x:Name="DSize" Grid.Column="1" FontSize="12" TextWrapping="Wrap"/><TextBlock Text="Modified" Style="{StaticResource Meta}" Grid.Row="1" Margin="0,0,0,10"/><TextBlock x:Name="DModified" Grid.Row="1" Grid.Column="1" FontSize="12"/><TextBlock Text="Created" Style="{StaticResource Meta}" Grid.Row="2"/><TextBlock x:Name="DCreated" Grid.Row="2" Grid.Column="1" FontSize="12"/></Grid>
+          <TextBlock x:Name="DNote" Style="{StaticResource Meta}" TextWrapping="Wrap" TextTrimming="None" Margin="0,14,0,0" Visibility="{Binding Text, RelativeSource={RelativeSource Self}, Converter={StaticResource ShowText}}"/>
+          <Button x:Name="DOpen" Content="Open" v:Ui.Icon="{StaticResource IconOpen}" Click="Open_Click" Margin="0,18,0,0"/>
+        </StackPanel></ScrollViewer></Border>
+      </Grid>
+
+      <!-- welcome -->
+      <StackPanel Grid.Row="1" Grid.RowSpan="3" VerticalAlignment="Center" HorizontalAlignment="Center" Width="420" Visibility="{Binding HasDrive, Converter={StaticResource Hide}}" Margin="0,0,0,40">
+        <Path Data="{StaticResource Star}" Fill="{DynamicResource Accent}" HorizontalAlignment="Center" Width="24" Height="24"><Path.LayoutTransform><ScaleTransform ScaleX="1.6" ScaleY="1.6"/></Path.LayoutTransform></Path><Rectangle Height="1" Width="120" Fill="{DynamicResource LineStrong}" Margin="0,10,0,24"/>
+        <TextBlock x:Name="WelcomeTitle" FontSize="22" FontWeight="SemiBold" TextAlignment="Center"/><TextBlock x:Name="WelcomeText" Foreground="{DynamicResource Text2}" TextAlignment="Center" TextWrapping="Wrap" LineHeight="20" Margin="0,10,0,22"/>
+        <Button x:Name="WelcomeButton" Style="{StaticResource Primary}" HorizontalAlignment="Center" Height="38" Padding="20,0" Click="Welcome_Click"/>
+        <Border Background="{DynamicResource Surface}" CornerRadius="12" Padding="14,11" Margin="0,30,0,0"><DockPanel><Viewbox Width="16" Height="16" VerticalAlignment="Top" Margin="0,2,12,0"><Path Style="{StaticResource Icon}" Data="{StaticResource IconAlert}" Stroke="{DynamicResource AccentInk}"/></Viewbox><TextBlock Text="If Windows says “You need to format the disk”, choose Cancel. Formatting erases everything on the drive." Foreground="{DynamicResource Text2}" TextWrapping="Wrap" LineHeight="18"/></DockPanel></Border>
+      </StackPanel>
+
+      <!-- status and running jobs -->
+      <StackPanel Grid.Row="4">
+        <ItemsControl ItemsSource="{Binding Transfers}" Focusable="False"><ItemsControl.ItemTemplate><DataTemplate><Border BorderBrush="{DynamicResource LineSubtle}" BorderThickness="0,1,0,0" Background="{DynamicResource Surface}" Padding="20,10"><DockPanel>
+          <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" v:Ui.Icon="{StaticResource IconClose}" Click="Cancel_Click" ToolTip="Stop" AutomationProperties.Name="Stop" Margin="12,0,-8,0"/>
+          <StackPanel><DockPanel><TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" Style="{StaticResource Meta}" Margin="16,0,0,0"/><TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" FontWeight="Medium"/></DockPanel><ProgressBar Value="{Binding Fraction, Mode=OneWay}" Margin="0,8,0,0"/></StackPanel></DockPanel></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        <Border BorderBrush="{DynamicResource LineSubtle}" BorderThickness="0,1,0,0" Padding="20,7" Visibility="{Binding HasDrive, Converter={StaticResource Show}}"><TextBlock Text="{Binding Status}" Style="{StaticResource Meta}"/></Border>
+      </StackPanel>
+
+      <Border Grid.Row="3" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="20,0,20,16" Background="{DynamicResource Overlay}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="12" Padding="16,5,8,5" MinHeight="44" MaxWidth="560">
+        <Border.Style><Style TargetType="Border"><Style.Triggers><DataTrigger Binding="{Binding Snack}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Border.Style>
+        <StackPanel Orientation="Horizontal"><TextBlock Text="{Binding Snack}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="440" Margin="0,0,8,0" AutomationProperties.LiveSetting="Polite"/><Button Content="{Binding SnackLabel}" Style="{StaticResource Ghost}" Foreground="{DynamicResource AccentInk}" Click="Snack_Click" Visibility="{Binding HasSnackAction, Converter={StaticResource Show}}"></Button></StackPanel>
+      </Border>
+      <Border x:Name="DropHint" Grid.Row="3" Margin="16,0,16,8" BorderBrush="{DynamicResource Accent}" BorderThickness="2" CornerRadius="14" Visibility="Collapsed" IsHitTestVisible="False"/>
+    </Grid>
+  </Grid>
+</Window>

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>HFS Reader</AssemblyName>
+    <RootNamespace>HfsReader</RootNamespace>
+    <StartupObject>HfsReader.Program</StartupObject>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <Version>1.0.0</Version>
+    <Product>HFS Reader</Product>
+    <AssemblyTitle>HFS Reader</AssemblyTitle>
+  </PropertyGroup>
+  <ItemGroup>
+    <ApplicationDefinition Remove="App.xaml" />
+    <Page Include="App.xaml" Generator="MSBuild:Compile" />
+    <Resource Include="Assets\*.ttf" />
+    <Resource Include="Assets\app.ico" />
+    <ProjectReference Include="..\HfsReader.Helper\HfsReader.Helper.csproj" />
+  </ItemGroup>
+</Project>
