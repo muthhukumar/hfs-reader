@@ -25,6 +25,7 @@ A Windows app for opening Mac-formatted external drives (HFS+, also called Mac O
 
 Open a drive and choose **Steam games** in the sidebar. Backups go into a `Steam Games` folder laid out like a normal Steam library, so you can also copy them back by hand.
 
+- Already copied a game folder to the drive by hand? If the game is still installed, choose **Use this copy**: only missing or different files are copied, and the folder moves into the backup layout.
 - An existing backup is replaced only after the new one is complete, so an update temporarily needs space for both.
 - Restore uses the Steam library with the most free space, and never touches a game that is already installed. Restart Steam afterwards.
 - Workshop content, and saves that a game keeps outside its own folder, are not included.

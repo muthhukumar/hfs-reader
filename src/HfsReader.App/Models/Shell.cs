@@ -303,7 +303,9 @@ public sealed class Shell : Observable
     private static List<GameItem> FindGames(HfsVolume v)
     {
         string? root = Steam.FindRoot(); var pc = root == null ? [] : Steam.Installed(Steam.Libraries(root)); var drive = Steam.Backups(v);
-        return pc.Select(g => g.Info.AppId).Concat(drive.Select(b => b.Info.AppId)).Distinct().Select(id => new GameItem(pc.FirstOrDefault(g => g.Info.AppId == id), drive.FirstOrDefault(b => b.Info.AppId == id), Steam.Artwork(root, id) is { } art ? Thumbnails.FromFile(art, 200) : null)).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        var copies = Steam.FindCopies(v, pc.Where(g => !drive.Any(b => b.Info.AppId == g.Info.AppId)).ToList());
+        string? Where(string id) => copies.TryGetValue(id, out var c) ? c.ParentId == 2 ? v.Name : v.Get(c.ParentId)?.Name : null;
+        return pc.Select(g => g.Info.AppId).Concat(drive.Select(b => b.Info.AppId)).Distinct().Select(id => new GameItem(pc.FirstOrDefault(g => g.Info.AppId == id), drive.FirstOrDefault(b => b.Info.AppId == id), Steam.Artwork(root, id) is { } art ? Thumbnails.FromFile(art, 200) : null, copies.GetValueOrDefault(id), Where(id))).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
     public Task BackUpGames(IReadOnlyList<GameItem> games) => Guard(async () =>
@@ -312,7 +314,7 @@ public sealed class Shell : Observable
         try
         {
             if (!await TurnOnEditing(v)) return;
-            foreach (var g in games) await Run($"Backing up “{g.Name}”", t => { Steam.Backup(v, g.Pc!, t); return 0; });
+            foreach (var g in games) await Run($"Backing up “{g.Name}”", t => { if (g.CanAdopt) Steam.Adopt(v, g.Pc!, g.Copy!, t); else Steam.Backup(v, g.Pc!, t); return 0; });
             Say(games.Count == 1 ? $"“{games[0].Name}” is backed up." : $"{games.Count} games are backed up.");
         }
         finally { SetSteamBusy(false); if (IsSteam && _drive?.Volume == v) await Reload(); }

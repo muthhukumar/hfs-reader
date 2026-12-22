@@ -70,4 +70,17 @@ public sealed class SteamTests : IDisposable
         File.WriteAllText(Path.Combine(Lib, "libraryfolders.vdf"), $"\"libraryfolders\"\n{{\n\"0\"\n{{\n\"path\" \"{_root.Replace("\\", "\\\\")}\"\n}}\n\"1\"\n{{\n\"path\" \"{other.Replace("\\", "\\\\")}\"\n}}\n\"2\" {{ \"path\" \"Q:\\\\gone\" }}\n}}");
         Assert.Equal([Lib, Path.Combine(other, "steamapps")], Steam.Libraries(_root));
     }
+
+    [Fact] public void CopyMadeByHandBecomesABackup()
+    {
+        var g = Game(); var games = _v.CreateFolder(2, "games"); _v.CreateFolder(_v.CreateFolder(2, "Other").Id, "Test Game"); // same name, but not the game
+        Assert.Empty(Steam.FindCopies(_v, [g]));
+        Copier.ToDrive(_v, games.Id, [g.Folder], new("t"), (_, _) => Conflict.Cancel); var copy = Steam.FindCopies(_v, [g]).Values.Single(); Assert.Equal(games.Id, copy.ParentId); uint pak = _v.Lookup(copy.Id, "game.pak")!.Id;
+        // The copy is incomplete, partly outdated, and has something of the user's own in it.
+        var data = _v.Lookup(copy.Id, "data")!; _v.DeletePermanently(_v.Lookup(data.Id, "f3.bin")!.Id); _v.ReplaceFile(_v.Lookup(data.Id, "f4.bin")!.Id, new MemoryStream([9]), 1); _v.CreateFile(copy.Id, "my notes.txt", new MemoryStream([1]), 1);
+        var t = new Transfer("t"); t.Cancel(); Assert.ThrowsAny<OperationCanceledException>(() => Steam.Adopt(_v, g, copy, t)); Assert.Equal(copy.Id, Steam.FindCopies(_v, [g]).Values.Single().Id);
+        Steam.Adopt(_v, g, copy, new("t")); Assert.True(_v.Check().IsHealthy); Assert.Empty(_v.List(games.Id)); var b = Steam.Backups(_v).Single(); Assert.Equal(copy.Id, b.Folder.Id); Assert.Equal(pak, _v.Lookup(copy.Id, "game.pak")!.Id);
+        var before = Snapshot(g.Folder); Directory.Delete(g.Folder, true); File.Delete(g.ManifestPath); Steam.Restore(_v, b, [Lib], new("t"));
+        var after = Snapshot(g.Folder); Assert.True(after.Remove("my notes.txt")); Assert.Equal(before, after);
+    }
 }

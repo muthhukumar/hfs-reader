@@ -89,7 +89,8 @@ public static class Copier
 
     // ---- PC to drive ----
 
-    public static CopyResult ToDrive(HfsVolume vol, uint folder, IReadOnlyList<string> paths, Transfer t, AskConflict ask)
+    /// <param name="same">When given, files it accepts are left as they are, so only differences are copied.</param>
+    public static CopyResult ToDrive(HfsVolume vol, uint folder, IReadOnlyList<string> paths, Transfer t, AskConflict ask, Func<HfsEntry, FileInfo, bool>? same = null)
     {
         var res = new CopyResult(); long total = 0;
         static bool Skip(FileSystemInfo i) => (i.Attributes & FileAttributes.ReparsePoint) != 0 && i.LinkTarget != null;
@@ -100,7 +101,7 @@ public static class Copier
             else total += new FileInfo(p).Length;
         }
         foreach (var p in paths) Measure(p);
-        if (total > vol.FreeBytes) throw new HfsException($"There isn't enough free space on the drive ({Format.Bytes(total)} needed, {Format.Bytes(vol.FreeBytes)} free).");
+        if (same == null && total > vol.FreeBytes) throw new HfsException($"There isn't enough free space on the drive ({Format.Bytes(total)} needed, {Format.Bytes(vol.FreeBytes)} free).");
         var count = new Counter(t, total);
 
         // Small files are written in groups, because each separate step makes the drive wait for its disk several times.
@@ -132,6 +133,7 @@ public static class Copier
                 return;
             }
             var f = (FileInfo)i; long before = count.Done; uint? replace = null;
+            if (there is { IsFolder: false } && same?.Invoke(there, f) == true) { count.Add(f.Length); return; }
             if (there != null)
                 switch (there.IsFolder ? Conflict.KeepBoth : ask(name, true))
                 {

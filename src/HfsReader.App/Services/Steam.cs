@@ -114,6 +114,41 @@ public static class Steam
     private static byte[] ReadAll(HfsVolume v, HfsEntry e) { using var s = v.OpenRead(e); var b = new byte[e.Size]; s.ReadExactly(b); return b; }
     private static HfsEntry Folder(HfsVolume v, uint parent, string name) => v.Lookup(parent, name) is { } e ? e.IsFolder ? e : throw new HfsException($"A file named “{name}” on the drive is in the way of the backup folder.") : v.CreateFolder(parent, name);
 
+    /// <summary>Looks for game folders the user copied to the drive by hand, up to a few folders deep.</summary>
+    public static Dictionary<string, HfsEntry> FindCopies(HfsVolume v, IReadOnlyList<InstalledGame> games)
+    {
+        var found = new Dictionary<string, HfsEntry>(); var next = new Queue<(uint Folder, int Depth)>([(2u, 0)]); int looked = 0;
+        while (found.Count < games.Count && looked++ < 5000 && next.TryDequeue(out var at))
+        {
+            foreach (var g in games)
+                if (!found.ContainsKey(g.Info.AppId) && v.Lookup(at.Folder, g.Info.Folder) is { IsFolder: true } f && LooksLike(v, f, g)) found[g.Info.AppId] = f;
+            if (at.Depth == 4) continue;
+            foreach (var e in v.List(at.Folder)) if (e.IsFolder && !e.IsHidden && !e.Name.StartsWith('.') && !(at.Folder == 2 && e.Name == BackupFolder) && !found.Values.Any(f => f.Id == e.Id)) next.Enqueue((e.ContentId, at.Depth + 1));
+        }
+        return found;
+    }
+    // The same name isn't enough: most of the game's top-level items must be there too.
+    private static bool LooksLike(HfsVolume v, HfsEntry folder, InstalledGame g)
+    {
+        try { var top = new DirectoryInfo(g.Folder).GetFileSystemInfos(); return top.Length > 0 && top.Count(i => v.Lookup(folder.ContentId, i.Name) is { } e && e.IsFolder == i is DirectoryInfo) * 2 >= top.Length; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>Turns a copy made by hand into a backup: brings it up to date, then moves it into place. Nothing in it is deleted.</summary>
+    public static void Adopt(HfsVolume v, InstalledGame g, HfsEntry copy, Transfer t)
+    {
+        byte[] manifest = File.ReadAllBytes(g.ManifestPath); var info = SteamManifest.Parse(Encoding.UTF8.GetString(manifest));
+        if (info is not { IsReady: true }) throw new HfsException($"Steam is still installing or updating “{g.Info.Name}”. Let it finish, then try again.");
+        var apps = Folder(v, Folder(v, 2, BackupFolder).ContentId, "steamapps"); uint common = Folder(v, apps.ContentId, "common").ContentId;
+        if (v.Lookup(common, info.Folder) != null) throw new HfsException($"The “{BackupFolder}” folder already has something named “{info.Folder}”. Move it elsewhere, then try again.");
+        static bool Same(HfsEntry e, FileInfo f) => e.Size == f.Length && e.Modified is { } m && Math.Abs((m - f.LastWriteTimeUtc).TotalSeconds) < 2;
+        var r = Copier.ToDrive(v, copy.ContentId, Directory.GetFileSystemEntries(g.Folder), t, (_, _) => Conflict.Replace, Same);
+        if (r.Problems.Count > 0) throw new HfsException($"The copy of “{info.Name}” couldn't be completed. Close the game and try again.\n\n{string.Join("\n", r.Problems.Take(4))}");
+        if (ReadManifest(g.ManifestPath) != info) throw new HfsException($"Steam changed “{info.Name}” during the backup. Try again once it has finished updating.");
+        v.Move(copy.Id, common, info.Folder);
+        if (v.Lookup(apps.ContentId, info.FileName) is { } old) v.ReplaceFile(old.Id, new MemoryStream(manifest), manifest.Length); else v.CreateFile(apps.ContentId, info.FileName, new MemoryStream(manifest), manifest.Length);
+    }
+
     /// <summary>Copies a game to the drive. An existing backup is replaced only after the new one is complete.</summary>
     public static void Backup(HfsVolume v, InstalledGame g, Transfer t)
     {
