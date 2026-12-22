@@ -41,6 +41,7 @@
               <Button Style="{StaticResource IconButton}" v:Ui.Icon="{StaticResource IconEject}" Width="28" Height="28" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,5,0" Click="Eject_Click" ToolTip="Eject" AutomationProperties.Name="Eject" Visibility="{Binding IsOpen, Converter={StaticResource Show}}"/>
             </Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
           <Button Style="{StaticResource SideItem}" v:Ui.IsActive="{Binding IsTrash}" Click="Trash_Click" AutomationProperties.Name="Trash on this drive" Margin="0,10,0,0" Visibility="{Binding HasDrive, Converter={StaticResource Show}}"><StackPanel Orientation="Horizontal"><Viewbox Width="16"><Path Style="{StaticResource Icon}" Data="{StaticResource IconTrash}"/></Viewbox><TextBlock Text="Trash on this drive" Margin="11,0,0,0"/></StackPanel></Button>
+          <Button Style="{StaticResource SideItem}" v:Ui.IsActive="{Binding IsSteam}" Click="Steam_Click" AutomationProperties.Name="Steam games" Margin="0,2,0,0" Visibility="{Binding HasDrive, Converter={StaticResource Show}}"><StackPanel Orientation="Horizontal"><Viewbox Width="16"><Path Style="{StaticResource Icon}" Data="{StaticResource IconGame}"/></Viewbox><TextBlock Text="Steam games" Margin="11,0,0,0"/></StackPanel></Button>
         </StackPanel></ScrollViewer>
       </DockPanel>
     </Border>
@@ -70,13 +71,14 @@
           <Viewbox x:Name="LockIcon" Width="14" Height="14" Visibility="{Binding IsEditing, Converter={StaticResource Hide}}" Margin="0,0,7,0"><Path Style="{StaticResource Icon}" Data="{StaticResource IconLock}" Stroke="{DynamicResource Text3}"/></Viewbox>
           <TextBlock Text="Editing" VerticalAlignment="Center" Foreground="{DynamicResource Text2}" Margin="0,0,10,0"/>
           <ToggleButton x:Name="EditSwitch" Style="{StaticResource Switch}" IsChecked="{Binding IsEditing, Mode=OneWay}" Checked="Edit_Toggled" Unchecked="Edit_Toggled" ToolTip="{Binding EditTip}" AutomationProperties.Name="Editing" VerticalAlignment="Center"/>
-          <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10" Padding="2" Margin="18,0,0,0"><StackPanel Orientation="Horizontal"><RadioButton Style="{StaticResource Segment}" v:Ui.Icon="{StaticResource IconList}" IsChecked="{Binding IsList}" GroupName="View" ToolTip="List" AutomationProperties.Name="List view"/><RadioButton Style="{StaticResource Segment}" v:Ui.Icon="{StaticResource IconGrid}" IsChecked="{Binding IsGrid}" GroupName="View" ToolTip="Grid" AutomationProperties.Name="Grid view"/></StackPanel></Border>
+          <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10" Padding="2" Margin="18,0,0,0" Visibility="{Binding IsFiles, Converter={StaticResource Show}}"><StackPanel Orientation="Horizontal"><RadioButton Style="{StaticResource Segment}" v:Ui.Icon="{StaticResource IconList}" IsChecked="{Binding IsList}" GroupName="View" ToolTip="List" AutomationProperties.Name="List view"/><RadioButton Style="{StaticResource Segment}" v:Ui.Icon="{StaticResource IconGrid}" IsChecked="{Binding IsGrid}" GroupName="View" ToolTip="Grid" AutomationProperties.Name="Grid view"/></StackPanel></Border>
         </StackPanel>
         <StackPanel Orientation="Horizontal">
-          <Button x:Name="CopyButton" Style="{StaticResource Primary}" Content="Copy to PC" v:Ui.Icon="{StaticResource IconDownload}" Click="CopyToPc_Click" IsEnabled="False" Margin="0,0,8,0"/>
+          <Button x:Name="CopyButton" Style="{StaticResource Primary}" Content="Copy to PC" v:Ui.Icon="{StaticResource IconDownload}" Click="CopyToPc_Click" IsEnabled="False" Margin="0,0,8,0" Visibility="{Binding IsFiles, Converter={StaticResource Show}}"/>
+          <Button Style="{StaticResource Primary}" Content="Back up all" v:Ui.Icon="{StaticResource IconUpload}" Click="BackUpAll_Click" IsEnabled="{Binding CanBackUpAll}" Visibility="{Binding IsSteam, Converter={StaticResource Show}}" ToolTip="Back up every game that isn't backed up yet"/>
           <StackPanel Orientation="Horizontal" Visibility="{Binding CanEditHere, Converter={StaticResource Show}}"><Button Content="Add files" v:Ui.Icon="{StaticResource IconUpload}" Click="Add_Click" Margin="0,0,8,0"/><Button Content="New folder" v:Ui.Icon="{StaticResource IconNewFolder}" Click="NewFolder_Click" Margin="0,0,8,0"/></StackPanel>
           <Button x:Name="RestoreButton" Content="Restore" v:Ui.Icon="{StaticResource IconRestore}" Click="Restore_Click" Margin="0,0,8,0" Visibility="{Binding IsTrash, Converter={StaticResource Show}}" IsEnabled="False"/>
-          <StackPanel Orientation="Horizontal" Visibility="{Binding IsEditing, Converter={StaticResource Show}}"><Button x:Name="RenameButton" Style="{StaticResource IconButton}" v:Ui.Icon="{StaticResource IconRename}" Click="Rename_Click" ToolTip="Rename (F2)" AutomationProperties.Name="Rename" IsEnabled="False"/><Button x:Name="DeleteButton" Style="{StaticResource IconButton}" v:Ui.Icon="{StaticResource IconTrash}" Click="Delete_Click" ToolTip="Delete (Del)" AutomationProperties.Name="Delete" IsEnabled="False"/></StackPanel>
+          <StackPanel Orientation="Horizontal"><StackPanel.Style><Style TargetType="StackPanel"><Style.Triggers><DataTrigger Binding="{Binding IsEditing}" Value="False"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger><DataTrigger Binding="{Binding IsFiles}" Value="False"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></StackPanel.Style><Button x:Name="RenameButton" Style="{StaticResource IconButton}" v:Ui.Icon="{StaticResource IconRename}" Click="Rename_Click" ToolTip="Rename (F2)" AutomationProperties.Name="Rename" IsEnabled="False"/><Button x:Name="DeleteButton" Style="{StaticResource IconButton}" v:Ui.Icon="{StaticResource IconTrash}" Click="Delete_Click" ToolTip="Delete (Del)" AutomationProperties.Name="Delete" IsEnabled="False"/></StackPanel>
         </StackPanel>
       </DockPanel>
 
@@ -85,7 +87,7 @@
         <DockPanel><StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button Content="Don't save" Style="{StaticResource Ghost}" Click="Dismiss_Click"/><Button Content="Update on drive" Click="Save_Click" Margin="6,0,0,0"/></StackPanel><TextBlock Text="{Binding PendingSave}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/></DockPanel>
       </Border>
 
-      <Grid Grid.Row="3" Visibility="{Binding HasDrive, Converter={StaticResource Show}}">
+      <Grid Grid.Row="3" Visibility="{Binding IsFiles, Converter={StaticResource Show}}">
         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <Grid x:Name="ListPane" Visibility="{Binding IsList, Converter={StaticResource Show}}" Margin="12,0,0,0">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
@@ -118,6 +120,25 @@
           <TextBlock x:Name="DNote" Style="{StaticResource Meta}" TextWrapping="Wrap" TextTrimming="None" Margin="0,14,0,0" Visibility="{Binding Text, RelativeSource={RelativeSource Self}, Converter={StaticResource ShowText}}"/>
           <Button x:Name="DOpen" Content="Open" v:Ui.Icon="{StaticResource IconOpen}" Click="Open_Click" Margin="0,18,0,0"/>
         </StackPanel></ScrollViewer></Border>
+      </Grid>
+
+      <!-- Steam games -->
+      <Grid Grid.Row="3" Visibility="{Binding IsSteam, Converter={StaticResource Show}}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel Margin="20,2,20,20">
+          <TextBlock Text="Games are copied straight to the drive, into the “Steam Games” folder. Restore puts a game back into Steam." Foreground="{DynamicResource Text2}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+          <ItemsControl x:Name="GamesList" ItemsSource="{Binding Games}" Focusable="False" AutomationProperties.Name="Games"><ItemsControl.ItemTemplate><DataTemplate>
+            <Border BorderBrush="{DynamicResource LineSubtle}" BorderThickness="0,1,0,0" Padding="0,12"><DockPanel>
+              <Border DockPanel.Dock="Left" Width="112" Height="52" CornerRadius="8" Background="{DynamicResource Surface}" Margin="0,0,16,0"><Grid><Viewbox Width="22" Height="22" Visibility="{Binding HasArt, Converter={StaticResource Hide}}"><Path Style="{StaticResource Icon}" Data="{StaticResource IconGame}" Stroke="{DynamicResource Text3}"/></Viewbox><Image Source="{Binding Art}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/></Grid></Border>
+              <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0" IsEnabled="{Binding DataContext.CanUseSteam, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                <Button Content="Back up" v:Ui.Icon="{StaticResource IconUpload}" Click="BackUp_Click" Visibility="{Binding CanBackUp, Converter={StaticResource Show}}" AutomationProperties.Name="{Binding BackUpLabel}"/>
+                <Button Content="Update backup" v:Ui.Icon="{StaticResource IconUpload}" Click="BackUp_Click" Visibility="{Binding CanUpdate, Converter={StaticResource Show}}" AutomationProperties.Name="{Binding UpdateLabel}"/>
+                <Button Content="Restore" v:Ui.Icon="{StaticResource IconRestore}" Click="RestoreGame_Click" Visibility="{Binding CanRestore, Converter={StaticResource Show}}" AutomationProperties.Name="{Binding RestoreLabel}"/>
+              </StackPanel>
+              <StackPanel VerticalAlignment="Center"><TextBlock Text="{Binding Name}" FontWeight="Medium" FontSize="14" TextTrimming="CharacterEllipsis"/><StackPanel Orientation="Horizontal" Margin="0,3,0,0"><TextBlock Text="{Binding SizeText}" Style="{StaticResource Meta}"/><TextBlock Text="{Binding Status}" FontSize="12" Margin="12,0,0,0" Foreground="{Binding StatusBrush, Converter={StaticResource Res}}"/></StackPanel></StackPanel>
+            </DockPanel></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        </StackPanel></ScrollViewer>
+        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="360" IsHitTestVisible="False" Visibility="{Binding NoGames, Converter={StaticResource Show}}"><TextBlock Text="No Steam games found" FontSize="15" FontWeight="SemiBold" TextAlignment="Center"/><TextBlock Text="Games installed on this PC or backed up on this drive appear here." Foreground="{DynamicResource Text2}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,6,0,0"/></StackPanel>
+        <TextBlock Text="Loading…" Style="{StaticResource Meta}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding IsLoading, Converter={StaticResource Show}}"/>
       </Grid>
 
       <!-- welcome -->

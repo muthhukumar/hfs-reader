@@ -3,8 +3,12 @@ namespace Hfs.Core;
 /// <summary>An item in the app's trash folder on the drive.</summary>
 public sealed record TrashedItem(uint SlotId, uint OriginalParent, DateTime DeletedUtc, HfsEntry Item);
 
+/// <summary>A small file to add together with others in one step.</summary>
+public sealed record NewFile(uint Parent, string Name, byte[] Data, DateTime? Created = null, DateTime? Modified = null);
+
 public sealed partial class HfsVolume
 {
+    private const int GroupSize = 32; // small enough that a group's index changes fit in any drive's journal
     internal const string TrashName = ".HFS Reader Trash";
     private const string TimeMachine = "Backups.backupdb";
 
@@ -93,7 +97,7 @@ public sealed partial class HfsVolume
     }
 
     /// <summary>Copies data into free blocks. Nothing on the drive refers to them until the caller commits.</summary>
-    private List<Extent> WriteData(Stream source, long size, IProgress<long>? progress, CancellationToken ct)
+    private List<Extent> WriteData(Stream source, long size, IProgress<long>? progress, CancellationToken ct, bool flush = true)
     {
         List<Extent> extents;
         lock (_sync)
@@ -123,7 +127,7 @@ public sealed partial class HfsVolume
                 }
             }
             if (source.ReadByte() != -1) throw new HfsException("The source file changed while it was being copied.");
-            lock (_sync) _store.Flush();
+            if (flush) lock (_sync) _store.Flush();
             return extents;
         }
         catch { Unreserve(extents); throw; }
@@ -163,6 +167,31 @@ public sealed partial class HfsVolume
             _vh.FileCount++;
         });
         return Get(id)!;
+    }, ct);
+
+    /// <summary>Adds up to 32 small files as one journaled step: either all of them appear or none do. Much faster than one at a time.</summary>
+    public void CreateFiles(IReadOnlyList<NewFile> files, CancellationToken ct = default) => Edit(() =>
+    {
+        if (files.Count == 0) return 0;
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(files.Count, GroupSize);
+        var names = files.Select(f => RequireName(f.Name)).ToList(); var data = new List<List<Extent>>();
+        lock (_sync) foreach (uint p in files.Select(f => f.Parent).Distinct()) RequireWritableFolder(p);
+        try
+        {
+            foreach (var f in files) data.Add(WriteData(new MemoryStream(f.Data), f.Data.Length, null, ct, flush: false));
+            lock (_sync) _store.Flush();
+        }
+        catch { foreach (var e in data) Unreserve(e); throw; }
+        CommitData(data.SelectMany(e => e).ToList(), () =>
+        {
+            for (int i = 0; i < files.Count; i++)
+            {
+                uint id = NewId(); var r = NewRecord(true, files[i].Parent, id, files[i].Created, files[i].Modified);
+                MakeFork(id, data[i], files[i].Data.Length).Write(r.AsSpan(CatRec.DataFork));
+                AddRecord(files[i].Parent, names[i], id, r); _vh.FileCount++;
+            }
+        });
+        return 0;
     }, ct);
 
     // A failed transaction releases what it claimed; if it failed before claiming, release here.
@@ -252,7 +281,13 @@ public sealed partial class HfsVolume
         }
         order.Reverse(); // children before their folders
         int done = 0;
-        foreach (uint item in order) { ct.ThrowIfCancellationRequested(); Transact(() => DeleteOne(item)); progress?.Report(++done); }
+        foreach (var group in order.Chunk(GroupSize))
+        {
+            ct.ThrowIfCancellationRequested();
+            try { Transact(() => { foreach (uint item in group) DeleteOne(item); }); }
+            catch (HfsException) when (IsEditable && group.Length > 1) { foreach (uint item in group) Transact(() => DeleteOne(item)); } // too much for one step
+            progress?.Report(done += group.Length);
+        }
         return 0;
     }, ct);
 

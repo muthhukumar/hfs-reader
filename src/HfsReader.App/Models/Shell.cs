@@ -29,7 +29,7 @@ public enum SortBy { Name, Modified, Size, Kind }
 /// <summary>State and commands behind the main window.</summary>
 public sealed class Shell : Observable
 {
-    private enum Place { Folder, Trash, Search }
+    private enum Place { Folder, Trash, Search, Steam }
     private readonly record struct Location(Place Place, uint Folder, string Query);
     private readonly Window _window; private readonly HelperClient _helper = new(); private readonly OpenFiles _opened;
     private readonly Stack<Location> _back = new(), _forward = new(); private Location _at; private CancellationTokenSource _loading = new(); private int _busyOps;
@@ -50,7 +50,7 @@ public sealed class Shell : Observable
     public bool HasDrive => _drive?.Volume != null;
     public List<EntryItem> Items { get => _items; private set { Set(ref _items, value); Raise(nameof(IsEmpty)); Raise(nameof(EmptyTitle)); Raise(nameof(EmptyText)); } }
     public List<Crumb> Crumbs { get => _crumbs; private set => Set(ref _crumbs, value); }
-    public bool IsLoading { get => _isLoading; private set { Set(ref _isLoading, value); Raise(nameof(IsEmpty)); } }
+    public bool IsLoading { get => _isLoading; private set { Set(ref _isLoading, value); Raise(nameof(IsEmpty)); Raise(nameof(NoGames)); } }
     public bool IsList { get => _list; set { if (Set(ref _list, value)) Raise(nameof(IsGrid)); } }
     public bool IsGrid { get => !_list; set => IsList = !value; }
     public string Status { get => _status; private set => Set(ref _status, value); }
@@ -59,20 +59,21 @@ public sealed class Shell : Observable
     public bool HasSnackAction => _snackLabel != null;
     public bool IsTrash => HasDrive && _at.Place == Place.Trash;
     public bool IsSearch => HasDrive && _at.Place == Place.Search;
+    public bool IsSteam => HasDrive && _at.Place == Place.Steam; public bool IsFiles => HasDrive && _at.Place != Place.Steam;
     public bool IsFolderView => HasDrive && _at.Place == Place.Folder;
     public bool IsEditing => _drive?.Volume?.IsEditable == true;
     public bool CanEditHere => IsEditing && IsFolderView;
-    public bool CanGoBack => HasDrive && _back.Count > 0; public bool CanGoForward => HasDrive && _forward.Count > 0; public bool CanGoUp => IsFolderView && _at.Folder != 2 || IsTrash || IsSearch;
+    public bool CanGoBack => HasDrive && _back.Count > 0; public bool CanGoForward => HasDrive && _forward.Count > 0; public bool CanGoUp => IsFolderView && _at.Folder != 2 || IsTrash || IsSearch || IsSteam;
     public string EditTip => _drive?.Volume?.EditBlocker ?? (IsEditing ? "Changes can be made to this drive" : "This drive is protected from changes");
     public uint Folder => _at.Folder;
-    public bool IsEmpty => HasDrive && !IsLoading && Items.Count == 0;
+    public bool IsEmpty => IsFiles && !IsLoading && Items.Count == 0;
     public string EmptyTitle => _at.Place switch { Place.Trash => "The trash is empty", Place.Search => $"No matches for “{_at.Query}”", _ => "This folder is empty" };
-    public string EmptyText => _at.Place switch { Place.Trash => "Items you delete here can be restored until you empty the trash.", Place.Search => "Try fewer letters or a different word.", _ => IsEditing ? "Drop files here to add them." : "Turn on editing to add files." };
+    public string EmptyText => _at.Place switch { Place.Trash => "Items you delete here can be restored until you empty the trash.", Place.Search => "Try fewer letters or a different word.", _ => "Drop files or folders here to add them." };
     public string? PendingSave => _changed.TryPeek(out var f) ? $"“{f.Name}” was changed in another program." : null;
     public bool HasPendingSave => _changed.Count > 0;
     public bool IsBusy => _busyOps > 0 || Transfers.Count > 0;
 
-    private void RaiseAll() { foreach (var n in new[] { nameof(HasDrive), nameof(IsTrash), nameof(IsSearch), nameof(IsFolderView), nameof(IsEditing), nameof(CanEditHere), nameof(CanGoBack), nameof(CanGoForward), nameof(CanGoUp), nameof(EditTip), nameof(IsEmpty), nameof(EmptyTitle), nameof(EmptyText) }) Raise(n); }
+    private void RaiseAll() { foreach (var n in new[] { nameof(HasDrive), nameof(IsTrash), nameof(IsSearch), nameof(IsSteam), nameof(IsFiles), nameof(IsFolderView), nameof(IsEditing), nameof(CanEditHere), nameof(CanGoBack), nameof(CanGoForward), nameof(CanGoUp), nameof(EditTip), nameof(IsEmpty), nameof(EmptyTitle), nameof(EmptyText) }) Raise(n); }
 
     // ---- messages ----
 
@@ -92,8 +93,12 @@ public sealed class Shell : Observable
     {
         var t = new Transfer(title); var show = Task.Delay(250); var job = Task.Run(() => work(t));
         if (await Task.WhenAny(job, show) != job) Transfers.Add(t); // quick jobs don't flash a progress bar
-        try { return await job; } finally { Transfers.Remove(t); _drive?.RefreshSpace(); }
+        KeepAwake(true);
+        try { return await job; } finally { Transfers.Remove(t); _drive?.RefreshSpace(); if (Transfers.Count == 0) KeepAwake(false); }
     }
+
+    [DllImport("kernel32.dll")] private static extern uint SetThreadExecutionState(uint flags);
+    private static void KeepAwake(bool on) => SetThreadExecutionState(on ? 0x80000001 : 0x80000000); // long copies shouldn't be cut off by sleep; the screen may still turn off
 
     // ---- drives ----
 
@@ -130,7 +135,7 @@ public sealed class Shell : Observable
             d.Name = d.Volume.Name; d.IsOpen = true; d.RefreshSpace();
             if (d.Volume.RecoveredJournal) Say("This drive wasn't ejected last time. Its latest changes were recovered.");
         }
-        if (Drive == d && !IsTrash && !IsSearch) return;
+        if (Drive == d && IsFolderView) return;
         _back.Clear(); _forward.Clear(); Drive = d; await Go(new(Place.Folder, 2, ""), false);
     }
 
@@ -139,7 +144,7 @@ public sealed class Shell : Observable
         var v = d.Volume; if (v == null) return;
         DragOut.ClearClipboard(v); _opened.Forget(v);
         if (_changed.Any(f => f.Volume == v)) { var keep = _changed.Where(f => f.Volume != v).ToList(); _changed.Clear(); keep.ForEach(_changed.Enqueue); Raise(nameof(PendingSave)); Raise(nameof(HasPendingSave)); }
-        d.Volume = null; d.IsOpen = false; if (Drive == d) { Thumbnails.CancelPending(); _loading.Cancel(); Items = []; Crumbs = []; Status = ""; Drive = null; }
+        d.Volume = null; d.IsOpen = false; if (Drive == d) { Thumbnails.CancelPending(); _loading.Cancel(); Items = []; Games = []; Crumbs = []; Status = ""; Drive = null; }
         await Task.Run(v.Dispose);
     }
 
@@ -162,13 +167,23 @@ public sealed class Shell : Observable
         {
             var v = Vol;
             if (v.IsEditable) { if (Transfers.Count > 0) throw new HfsException("Files are still being copied to or from the drive."); await Task.Run(v.CloseEditing); Say("Editing is off. The drive is protected."); return; }
-            if (v.EditBlocker != null) throw new HfsException(v.EditBlocker);
-            if (!Dialog.Confirm(_window, "Turn on editing?", $"You'll be able to add, change and delete files on “{v.Name}”. The drive is checked first, which can take a minute.\n\nKeep a second copy of anything you can't replace, and always eject before unplugging.", "Turn on editing")) return;
-            await Run("Checking the drive", t => { v.EnableEditing(new Fraction(p => t.ReportSimple("Making sure everything is in order…", p)), t.Token); return 0; });
-            Say("Editing is on.");
+            await TurnOnEditing(v);
         }
         finally { RaiseAll(); }
     });
+    /// <summary>Asks to turn on editing if it is off. Returns false if the user declined.</summary>
+    private async Task<bool> TurnOnEditing(HfsVolume v)
+    {
+        try
+        {
+            if (v.IsEditable) return true;
+            if (v.EditBlocker != null) throw new HfsException(v.EditBlocker);
+            if (!Dialog.Confirm(_window, "Turn on editing?", $"You'll be able to add, change and delete files on “{v.Name}”. The drive is checked first, which can take a minute.\n\nKeep a second copy of anything you can't replace, and always eject before unplugging.", "Turn on editing")) return false;
+            await Run("Checking the drive", t => { v.EnableEditing(new Fraction(p => t.ReportSimple("Making sure everything is in order…", p)), t.Token); return 0; });
+            Say("Editing is on."); return true;
+        }
+        finally { RaiseAll(); }
+    }
     private sealed class Fraction(Action<double> a) : IProgress<double> { public void Report(double v) => a(v); }
 
     // ---- moving around ----
@@ -192,6 +207,11 @@ public sealed class Shell : Observable
                     }
                 }, ct);
                 if (ct.IsCancellationRequested) return; Items = Sorted(found);
+            }
+            else if (to.Place == Place.Steam)
+            {
+                Crumbs = [new("Steam games", 0, true)]; var l = await Task.Run(() => FindGames(v), ct); if (ct.IsCancellationRequested) return;
+                Games = l; IsLoading = false; RaiseAll(); Status = l.Count == 0 ? "" : l.Count == 1 ? "1 game" : $"{l.Count:N0} games"; return;
             }
             else if (to.Place == Place.Trash) { Crumbs = [new("Trash", 0, true)]; var l = await Task.Run(() => v.ListTrash().Select(t => new EntryItem(t.Item, v, t)).ToList(), ct); if (!ct.IsCancellationRequested) Items = Sorted(l); }
             else
@@ -239,6 +259,7 @@ public sealed class Shell : Observable
     public void UpdateStatus(IReadOnlyList<EntryItem> sel)
     {
         if (!HasDrive) { Status = ""; return; }
+        if (IsSteam) return;
         long size = sel.Where(s => !s.IsFolder).Sum(s => s.Entry.Size);
         Status = sel.Count > 0 ? $"{sel.Count:N0} selected" + (size > 0 ? $" · {Format.Bytes(size)}" : "") : Items.Count >= 5000 && IsSearch ? "First 5,000 matches" : Format.Items(Items.Count);
     }
@@ -265,10 +286,44 @@ public sealed class Shell : Observable
     });
     public Task AddFiles(IReadOnlyList<string> paths, uint? into = null) => Guard(async () =>
     {
-        RequireEditing(); if (paths.Count == 0) return; var v = Vol; uint f = into ?? _at.Folder;
+        if (paths.Count == 0 || !IsFolderView) return; var v = Vol; uint f = into ?? _at.Folder; if (!await TurnOnEditing(v)) return;
         try { Summarise(await Run($"Adding {(paths.Count == 1 ? $"“{Path.GetFileName(paths[0].TrimEnd('\\'))}”" : $"{paths.Count:N0} items")} to the drive", t => Copier.ToDrive(v, f, paths, t, Asker())), "added to the drive"); }
         finally { await Reload(); }
     });
+
+    // ---- Steam ----
+
+    private List<GameItem> _games = []; private bool _steamBusy;
+    public List<GameItem> Games { get => _games; private set { Set(ref _games, value); Raise(nameof(NoGames)); Raise(nameof(CanBackUpAll)); } }
+    public bool NoGames => IsSteam && !IsLoading && Games.Count == 0;
+    public bool CanUseSteam => !_steamBusy; public bool CanBackUpAll => !_steamBusy && Games.Count(g => g.NeedsBackup) > 1;
+    private void SetSteamBusy(bool on) { _steamBusy = on; Raise(nameof(CanUseSteam)); Raise(nameof(CanBackUpAll)); }
+    public Task ShowSteam() => Guard(() => Go(new(Place.Steam, 2, "")));
+
+    private static List<GameItem> FindGames(HfsVolume v)
+    {
+        string? root = Steam.FindRoot(); var pc = root == null ? [] : Steam.Installed(Steam.Libraries(root)); var drive = Steam.Backups(v);
+        return pc.Select(g => g.Info.AppId).Concat(drive.Select(b => b.Info.AppId)).Distinct().Select(id => new GameItem(pc.FirstOrDefault(g => g.Info.AppId == id), drive.FirstOrDefault(b => b.Info.AppId == id), Steam.Artwork(root, id) is { } art ? Thumbnails.FromFile(art, 200) : null)).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    public Task BackUpGames(IReadOnlyList<GameItem> games) => Guard(async () =>
+    {
+        if (_steamBusy || games.Count == 0) return; var v = Vol; SetSteamBusy(true);
+        try
+        {
+            if (!await TurnOnEditing(v)) return;
+            foreach (var g in games) await Run($"Backing up “{g.Name}”", t => { Steam.Backup(v, g.Pc!, t); return 0; });
+            Say(games.Count == 1 ? $"“{games[0].Name}” is backed up." : $"{games.Count} games are backed up.");
+        }
+        finally { SetSteamBusy(false); if (IsSteam && _drive?.Volume == v) await Reload(); }
+    });
+    public Task RestoreGame(GameItem g) => Guard(async () =>
+    {
+        if (_steamBusy) return; var v = Vol; SetSteamBusy(true);
+        try { await Run($"Restoring “{g.Name}”", t => Steam.Restore(v, g.Backup!, Steam.FindRoot() is { } r ? Steam.Libraries(r) : [], t)); Say($"“{g.Name}” is restored. Restart Steam to see it."); }
+        finally { SetSteamBusy(false); if (IsSteam && _drive?.Volume == v) await Reload(); }
+    });
+
     private void RequireEditing() { if (!IsEditing) throw new HfsException(_drive?.Volume?.EditBlocker ?? "Turn on editing first, using the switch at the top right."); }
     private async Task Reload() { if (HasDrive) await Go(_at, false); }
 

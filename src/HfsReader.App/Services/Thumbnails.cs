@@ -61,6 +61,13 @@ public static class Thumbnails
         return 0;
     }
 
+    /// <summary>A small picture from a file on this PC, or null.</summary>
+    public static ImageSource? FromFile(string path, int width)
+    {
+        try { using var s = File.OpenRead(path); var i = new BitmapImage(); i.BeginInit(); i.CacheOption = BitmapCacheOption.OnLoad; i.DecodePixelWidth = width; i.StreamSource = s; i.EndInit(); i.Freeze(); return i; }
+        catch (Exception e) when (IsDecodeError(e)) { return null; }
+    }
+
     public static string? TextPreview(EntryItem item)
     {
         if (item.Type != FileType.Text || item.Entry.Size > 20_000_000) return null;

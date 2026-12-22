@@ -48,10 +48,16 @@ public partial class MainWindow : Window
     private void Close_Click(object s, RoutedEventArgs e) => Close();
     private void OpenImage_Click(object s, RoutedEventArgs e) => PickImage();
     private void Hidden_Click(object s, RoutedEventArgs e) { _shell.ShowHidden = !_shell.ShowHidden; HiddenText.Text = _shell.ShowHidden ? "Hide hidden items" : "Show hidden items"; }
-    private void Theme_Click(object s, RoutedEventArgs e) { App.SetTheme(!App.IsNight); ThemeText.Text = App.IsNight ? "Light theme" : "Dark theme"; ListView.Items.Refresh(); GridView.Items.Refresh(); SelectionUpdated(); }
+    private void Theme_Click(object s, RoutedEventArgs e) { App.SetTheme(!App.IsNight); ThemeText.Text = App.IsNight ? "Light theme" : "Dark theme"; ListView.Items.Refresh(); GridView.Items.Refresh(); GamesList.Items.Refresh(); SelectionUpdated(); }
     private async void Drive_Click(object s, RoutedEventArgs e) => await _shell.Open((DriveItem)((FrameworkElement)s).DataContext);
     private async void Eject_Click(object s, RoutedEventArgs e) { await _shell.Eject((DriveItem)((FrameworkElement)s).DataContext); UpdateWelcome(); }
     private async void Trash_Click(object s, RoutedEventArgs e) => await _shell.ShowTrash();
+
+    private async void Steam_Click(object s, RoutedEventArgs e) => await _shell.ShowSteam();
+    private static GameItem Game(object s) => (GameItem)((FrameworkElement)s).DataContext;
+    private async void BackUp_Click(object s, RoutedEventArgs e) => await _shell.BackUpGames([Game(s)]);
+    private async void BackUpAll_Click(object s, RoutedEventArgs e) => await _shell.BackUpGames(_shell.Games.Where(g => g.NeedsBackup).ToList());
+    private async void RestoreGame_Click(object s, RoutedEventArgs e) => await _shell.RestoreGame(Game(s));
 
     // ---- commands ----
     private async void Back_Click(object s, RoutedEventArgs e) => await _shell.Back();
@@ -99,7 +105,7 @@ public partial class MainWindow : Window
         if (run == null) return; e.Handled = true; await run();
     }
     protected override async void OnMouseUp(MouseButtonEventArgs e) { base.OnMouseUp(e); if (e.ChangedButton == MouseButton.XButton1) await _shell.Back(); else if (e.ChangedButton == MouseButton.XButton2) await _shell.Forward(); }
-    private async Task Paste() { if (Clipboard.ContainsFileDropList()) await _shell.AddFiles(Clipboard.GetFileDropList().Cast<string>().ToList()); }
+    private async Task Paste() { if (_shell.IsFolderView && Clipboard.ContainsFileDropList()) await _shell.AddFiles(Clipboard.GetFileDropList().Cast<string>().ToList()); }
 
     // ---- selection and details ----
     private void Selection_Changed(object s, SelectionChangedEventArgs e) { if (s == Active) SelectionUpdated(); }
@@ -143,13 +149,13 @@ public partial class MainWindow : Window
     protected override void OnDragOver(DragEventArgs e)
     {
         e.Handled = true; bool ours = DragOut.Current != null, files = e.Data.GetDataPresent(DataFormats.FileDrop); var over = Under(e.OriginalSource);
-        e.Effects = !_shell.CanEditHere ? DragDropEffects.None : ours ? over is { IsFolder: true } && !DragOut.Current!.Entries.Any(x => x.Id == over.Entry.Id) ? DragDropEffects.Move : DragDropEffects.None : files ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Effects = !_shell.IsFolderView ? DragDropEffects.None : ours ? _shell.IsEditing && over is { IsFolder: true } && !DragOut.Current!.Entries.Any(x => x.Id == over.Entry.Id) ? DragDropEffects.Move : DragDropEffects.None : files ? DragDropEffects.Copy : DragDropEffects.None;
         DropHint.Visibility = e.Effects == DragDropEffects.Copy ? Visibility.Visible : Visibility.Collapsed;
     }
     protected override void OnDragLeave(DragEventArgs e) => DropHint.Visibility = Visibility.Collapsed;
     protected override void OnDrop(DragEventArgs e)
     {
-        e.Handled = true; DropHint.Visibility = Visibility.Collapsed; if (!_shell.CanEditHere) return; var over = Under(e.OriginalSource); uint? into = over is { IsFolder: true } ? over.Entry.ContentId : null;
+        e.Handled = true; DropHint.Visibility = Visibility.Collapsed; if (!_shell.IsFolderView) return; var over = Under(e.OriginalSource); uint? into = over is { IsFolder: true } ? over.Entry.ContentId : null;
         // Start after the drop returns, so the program we came from isn't kept waiting.
         if (DragOut.Current is { } mine) { if (into is { } f) { var l = mine.Entries; Dispatcher.BeginInvoke(async () => await _shell.MoveInto(l, f)); } }
         else if (e.Data.GetData(DataFormats.FileDrop) is string[] p) Dispatcher.BeginInvoke(async () => await _shell.AddFiles(p, into));

@@ -27,6 +27,7 @@ public class StressTests
             try
             {
                 if (op < 45 || m.Items.Count < 5) { uint p = Folder(); var name = Name(); var data = Kit.Bytes(r.Next(6) == 0 ? r.Next(400_000) : r.Next(9000), i); var e = v.Put(p, name, data); m.Items[e.Id] = (p, name, data); }
+                else if (op < 49) { var l = Enumerable.Range(0, r.Next(1, 33)).Select(k => new NewFile(Folder(), Name(), Kit.Bytes(r.Next(9000), i * 40 + k))).ToList(); v.CreateFiles(l); foreach (var f in l) m.Items[v.Lookup(f.Parent, f.Name)!.Id] = (f.Parent, f.Name, f.Data); }
                 else if (op < 55) { uint p = Folder(); var name = Name(); m.Items[v.CreateFolder(p, name).Id] = (p, name, null); }
                 else if (op < 65) { uint id = Any(); var name = Name(); v.Rename(id, name); m.Items[id] = m.Items[id] with { Name = name }; }
                 else if (op < 75) { uint id = Any(), p = Folder(); v.Move(id, p); m.Items[id] = m.Items[id] with { Parent = p }; }
@@ -45,7 +46,7 @@ public class StressTests
     }
 
     /// <summary>Cuts power at every write, with un-flushed writes landing in any combination, and requires a clean before-or-after state.</summary>
-    [Theory] [InlineData(0)] [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(4)] [InlineData(5)] [InlineData(6)]
+    [Theory] [InlineData(0)] [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(4)] [InlineData(5)] [InlineData(6)] [InlineData(7)]
     public void PulledCableLeavesOldOrNewState(int op)
     {
         var d = Kit.Blank(4, new(CatalogNodeSize: 4096, ClumpBytes: 8192, CatalogBytes: 8192, ExtentsBytes: 8192, AttributesBytes: 16384, JournalBytes: 512 * 1024));
@@ -64,6 +65,7 @@ public class StressTests
             case 3: w.Move(file, 2); break;
             case 4: w.DeletePermanently(file); break;
             case 5: w.MoveToTrash(file); break;
+            case 7: w.CreateFiles(Enumerable.Range(0, 12).Select(i => new NewFile(i % 2 == 0 ? dir : 2, $"grouped file number {i}", Kit.Bytes(i * 900, i))).ToList()); break;
             case 6: w.CreateFolder(2, "forces the index to split and grow " + new string('z', 150)); break;
         }
         after = State(w); Assert.NotEqual(before, after);
@@ -105,5 +107,28 @@ public class StressTests
         var d = Kit.Blank(8, new(JournalBytes: 512 * 1024)); using var v = Kit.Editable(d); uint id = v.Put(2, "f", [1]).Id;
         for (int i = 0; i < 400; i++) v.Rename(id, "name " + i);
         v.Healthy(); Assert.NotNull(v.Lookup(2, "name 399"));
+    }
+
+    [Fact] public void GroupIsAllOrNothing()
+    {
+        using var v = Kit.Editable(Kit.Blank()); v.Put(2, "taken", [1]); long free = v.FreeBytes;
+        Assert.Throws<HfsException>(() => v.CreateFiles([new(2, "a", Kit.Bytes(9000, 1)), new(2, "taken", [2])])); Assert.Null(v.Lookup(2, "a")); Assert.Equal(free, v.FreeBytes); v.Healthy();
+        Assert.Throws<HfsException>(() => v.CreateFiles([new(2, "b", Kit.Bytes(9000, 1)), new(2, "c", new byte[30 << 20])])); Assert.Null(v.Lookup(2, "b")); v.Healthy();
+    }
+
+    [Fact] public void DeletesFoldersWithManyFiles()
+    {
+        using var v = Kit.Editable(Kit.Blank()); long free = v.FreeBytes; uint d = v.CreateFolder(2, "d").Id;
+        for (int g = 0; g < 40; g++) v.CreateFiles(Enumerable.Range(0, 32).Select(i => new NewFile(d, $"{g}-{i}", [1, 2])).ToList());
+        Assert.Equal(1280, v.List(d).Count); v.Healthy(); v.DeletePermanently(d); Assert.Empty(v.List(2)); v.Healthy();
+    }
+
+    /// <summary>Game archives are often bigger than 4 GB, where 32-bit sizes would break. Uses a sparse device, so it needs little memory.</summary>
+    [Fact] public void FilesLargerThan4GB()
+    {
+        const long size = (5L << 30) + 12345; using var v = Kit.Editable(SparseDevice.Formatted(6L << 30));
+        var e = v.CreateFile(2, "pak", new Pattern(size), size); Assert.Equal(size, e.Size); Assert.Equal(size, v.Lookup(2, "pak")!.Size); v.Healthy();
+        using var s = v.OpenRead(e); var got = new byte[64]; var want = new byte[64];
+        foreach (long at in new[] { 0, (1L << 32) - 30, (1L << 32) + 7_000_000, size - 64 }) { s.Position = at; s.ReadExactly(got); new Pattern(size) { Position = at }.ReadExactly(want); Assert.Equal(want, got); }
     }
 }

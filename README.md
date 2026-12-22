@@ -13,11 +13,21 @@ A Windows app for opening Mac-formatted external drives (HFS+, also called Mac O
 - List and grid views, sorting, name search, thumbnails and previews
 - Copy to your PC with a button or by dragging files out
 - Add, rename, move and delete files, with a trash folder on the drive so you can restore them
+- Drag in files or whole folders
+- Back up installed Steam games straight to the drive, and restore them with one click
 - Double-click a file to open it in its Windows program, then save your changes back to the drive
 - Dark and light themes
 - No network code or telemetry
 
 ![HFS Reader in the light theme](docs/screenshot-light.png)
+
+## Steam games
+
+Open a drive and choose **Steam games** in the sidebar. Backups go into a `Steam Games` folder laid out like a normal Steam library, so you can also copy them back by hand.
+
+- An existing backup is replaced only after the new one is complete, so an update temporarily needs space for both.
+- Restore uses the Steam library with the most free space, and never touches a game that is already installed. Restart Steam afterwards.
+- Workshop content, and saves that a game keeps outside its own folder, are not included.
 
 ## Staying safe
 

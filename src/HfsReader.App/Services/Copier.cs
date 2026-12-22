@@ -103,6 +103,21 @@ public static class Copier
         if (total > vol.FreeBytes) throw new HfsException($"There isn't enough free space on the drive ({Format.Bytes(total)} needed, {Format.Bytes(vol.FreeBytes)} free).");
         var count = new Counter(t, total);
 
+        // Small files are written in groups, because each separate step makes the drive wait for its disk several times.
+        var small = new List<(NewFile File, FileInfo From)>(); long smallBytes = 0;
+        void Flush()
+        {
+            if (small.Count == 0) return;
+            var batch = small.ToList(); small.Clear(); smallBytes = 0;
+            try { vol.CreateFiles(batch.Select(b => b.File).ToList(), t.Token); res.Copied += batch.Count; foreach (var b in batch) count.Add(b.File.Data.Length); }
+            catch (HfsException) when (vol.IsEditable)
+            {
+                foreach (var (f, from) in batch) // one bad file must not stop the others
+                    try { vol.CreateFile(f.Parent, f.Name, new MemoryStream(f.Data), f.Data.Length, f.Created, f.Modified, null, t.Token); res.Copied++; count.Add(f.Data.Length); }
+                    catch (HfsException e) when (vol.IsEditable) { res.Problems.Add($"{from.Name}: {e.Message}"); count.Add(f.Data.Length); }
+            }
+        }
+
         void Add(FileSystemInfo i, uint parent)
         {
             t.Token.ThrowIfCancellationRequested();
@@ -128,6 +143,12 @@ public static class Copier
             try
             {
                 using var s = new FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan); long last = 0;
+                if (replace == null && s.Length <= 256 << 10)
+                {
+                    var data = new byte[s.Length]; s.ReadExactly(data); small.Add((new(parent, name, data, f.CreationTimeUtc, f.LastWriteTimeUtc), f)); smallBytes += data.Length;
+                    if (small.Count == 32 || smallBytes > 4 << 20) Flush();
+                    return;
+                }
                 var progress = new Direct(n => { count.Add(n - last); last = n; });
                 if (replace is { } id) vol.ReplaceFile(id, s, s.Length, f.LastWriteTimeUtc, progress, t.Token);
                 else vol.CreateFile(parent, name, s, s.Length, f.CreationTimeUtc, f.LastWriteTimeUtc, progress, t.Token);
@@ -136,6 +157,7 @@ public static class Copier
             catch (Exception e) when (vol.IsEditable && e is IOException or UnauthorizedAccessException) { res.Problems.Add($"{f.Name}: {e.Message}"); count.Done = before; count.Add(f.Length); }
         }
         foreach (var p in paths) Add(Directory.Exists(p) ? new DirectoryInfo(p) : new FileInfo(p), folder);
+        Flush();
         t.Report(total, total, true);
         return res;
     }
